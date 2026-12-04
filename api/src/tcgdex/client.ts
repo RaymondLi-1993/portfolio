@@ -1,5 +1,10 @@
 import { sleep } from "../utils/sleep";
-import type { TcgdexCard, TcgdexSeries, TcgdexSeriesBrief, TcgdexSet } from "./types";
+import type {
+  TcgdexCard,
+  TcgdexSeries,
+  TcgdexSeriesBrief,
+  TcgdexSet,
+} from "./types";
 
 /**
  * The ONLY code that talks to TCGdex over HTTP (the adapter boundary).
@@ -16,11 +21,12 @@ const BASE_URL = "https://api.tcgdex.net/v2/en";
 const MIN_GAP_MS = 1000;
 let lastRequestAt = 0; // module-level: shared by every call (0 = no request yet)
 
-
 /** Wait until at least MIN_GAP_MS has passed since the previous request started. */
 async function waitForTurn(): Promise<void> {
-  const wait = lastRequestAt + MIN_GAP_MS - Date.now();
-  if (wait > 0) await sleep(wait);
+  const elapsed = Date.now() - lastRequestAt;
+
+  if (elapsed < MIN_GAP_MS) await sleep(MIN_GAP_MS - elapsed);
+
   lastRequestAt = Date.now();
 }
 
@@ -46,13 +52,18 @@ export async function tcgdexGet<T>(path: string): Promise<T | null> {
   if (result.status === 404) return null;
   if (result.ok) return (await result.json()) as T;
 
-  throw new Error(`TCGdex GET ${path} failed: ${result.status} ${result.statusText}`);
+  throw new Error(
+    `TCGdex GET ${path} failed: ${result.status} ${result.statusText}`,
+  );
 }
 
 /** One helper per endpoint we use. Ids go through encodeURIComponent (set ids can contain dots). */
 export const tcgdex = {
   listSeries: () => tcgdexGet<TcgdexSeriesBrief[]>("/series"),
-  getSeries: (id: string) => tcgdexGet<TcgdexSeries>(`/series/${encodeURIComponent(id)}`),
-  getSet: (id: string) => tcgdexGet<TcgdexSet>(`/sets/${encodeURIComponent(id)}`),
-  getCard: (id: string) => tcgdexGet<TcgdexCard>(`/cards/${encodeURIComponent(id)}`),
+  getSeries: (id: string) =>
+    tcgdexGet<TcgdexSeries>(`/series/${encodeURIComponent(id)}`),
+  getSet: (id: string) =>
+    tcgdexGet<TcgdexSet>(`/sets/${encodeURIComponent(id)}`),
+  getCard: (id: string) =>
+    tcgdexGet<TcgdexCard>(`/cards/${encodeURIComponent(id)}`),
 };
