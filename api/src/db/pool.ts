@@ -20,11 +20,20 @@ function withoutSslMode(url: string): string {
   return parsed.toString();
 }
 
+// The test database (Docker, compose.test.yaml) runs on this machine and has no SSL.
+// Decided by host, not by a setting: anything that isn't local always gets verified SSL,
+// so a remote database can never be reached unencrypted by mistake.
+function isLocalDatabase(url: string): boolean {
+  const { hostname } = new URL(url);
+  return hostname === "localhost" || hostname === "127.0.0.1";
+}
+
 export const pool = new pg.Pool({
   connectionString: withoutSslMode(config.DATABASE_URL),
 
-  // Encrypt AND verify that the server really is Supabase (see supabase-ca.ts).
-  ssl: { ca: SUPABASE_CA_CERT },
+  // Supabase: encrypt AND verify that the server really is Supabase (see supabase-ca.ts).
+  // Local test database: no SSL.
+  ssl: isLocalDatabase(config.DATABASE_URL) ? false : { ca: SUPABASE_CA_CERT },
 
   // Netlify: an instance handles one request at a time, and the transaction pooler does the
   // real pooling, so 1 connection per instance is enough. Locally: a few for parallel requests.
