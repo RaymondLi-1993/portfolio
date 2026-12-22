@@ -1,0 +1,19 @@
+# Test-only Postgres for `npm test`. Never production.
+# Same major version as Supabase (17). Data lives in memory (tmpfs): every start is an empty database.
+# Port 54329 (not the usual 5432) so it can't clash with any other Postgres on this machine.
+services:
+  test-db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: portfolio_test
+    ports:
+      - "54329:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d portfolio_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
