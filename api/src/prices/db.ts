@@ -162,7 +162,7 @@ export async function countNight(
   db: Db,
   maxAttempts: number,
   today: string,
-): Promise<Omit<NightSummary, "givenUpPct">> {
+): Promise<Omit<NightSummary, "givenUpPct" | "days">> {
   const sql = `
     with tracked as (${TRACKED_CARDS})
     select count(*) as due,
