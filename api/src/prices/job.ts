@@ -5,10 +5,11 @@ import { tcgdex } from "../tcgdex/client";
 import type { TcgdexCard } from "../tcgdex/types";
 import { sleep } from "../utils/sleep";
 import { countNight, listDueCards, markFetched, recordFailure } from "./db";
+import { writeDays } from "./days";
 import { writeSnapshot } from "./snapshots";
 
 /**
- * Share of given-up cards a night can have and still get its days calculated (PR 2).
+ * Share of given-up cards a night can have and still get its days calculated.
  * Data, not scattered ifs: start strict, loosen after the first weeks of real runs.
  */
 export const MAX_GIVEN_UP_PCT = 2;
@@ -27,6 +28,8 @@ export interface NightSummary {
   done: number; // saved today
   givenUp: number; // failed maxAttempts times today
   givenUpPct: number; // givenUp ÷ due × 100
+  /** What writeDays wrote, or null when the night didn't qualify (the backup run tries again). */
+  days: { portfolios: number; benchmark: boolean } | null;
 }
 
 /**
@@ -45,12 +48,13 @@ export interface NightSummary {
  *   nothing is due. At most maxAttempts passes: every failing card's attempts goes up by 1 per
  *   pass, so after that many passes it's given up (this also guarantees the loop ends).
  *
- * PR 1 ends by reporting the night. PR 2 adds portfolio_days + benchmark_days,
- * only when givenUpPct <= MAX_GIVEN_UP_PCT.
+ * Then the gate: when every due card is done or given up AND givenUpPct <= MAX_GIVEN_UP_PCT,
+ *   writeDays saves today's portfolio_days + benchmark_days (days.ts). Otherwise nothing is
+ *   written and the log says why; the backup run tries again.
  *
- * @returns the night's summary
+ * @returns the night's summary (days = null when the gate didn't let the night through)
  * @throws only for unexpected errors (e.g. the database is unreachable, so even
- *         recordFailure fails); a failing card never throws
+ *         recordFailure fails, or writeDays fails and rolls back); a failing card never throws
  */
 export async function runDailyPrices({
   maxAttempts,
@@ -88,7 +92,6 @@ export async function runDailyPrices({
 
   const counts = await countNight(pool, maxAttempts, today);
   const givenUpPct = counts.due === 0 ? 0 : (counts.givenUp / counts.due) * 100;
-  const summary: NightSummary = { ...counts, givenUpPct };
 
   const seconds = Math.round((Date.now() - startedAt) / 1000);
   const notFinished = counts.due - counts.done - counts.givenUp;
@@ -97,13 +100,27 @@ export async function runDailyPrices({
       `${counts.done} saved today, ${counts.givenUp} given up (${givenUpPct.toFixed(1)}%)` +
       (notFinished > 0 ? `, ${notFinished} still due` : ""),
   );
-  console.log(
-    givenUpPct <= MAX_GIVEN_UP_PCT
-      ? `Within the ${MAX_GIVEN_UP_PCT}% threshold: the day can be calculated (PR 2).`
-      : `Over the ${MAX_GIVEN_UP_PCT}% threshold: the day would NOT be calculated.`,
-  );
+  // The gate: every due card is done or given up, and given up ≤ the threshold.
+  const qualifies = notFinished === 0 && givenUpPct <= MAX_GIVEN_UP_PCT;
+  let days: NightSummary["days"] = null;
 
-  return summary;
+  if (qualifies) {
+    days = await writeDays(today); // throws → the script exits with code 1
+    console.log(
+      `Days written for ${today}: ${days.portfolios} portfolio(s), benchmark ` +
+        (days.benchmark ? "written." : "NOT written (no member priced today)."),
+    );
+  } else {
+    console.log(
+      `Not writing the days for ${today}: ` +
+        (notFinished > 0
+          ? `${notFinished} card(s) still due.`
+          : `${givenUpPct.toFixed(1)}% given up (over ${MAX_GIVEN_UP_PCT}%).`) +
+        " The backup run will try again.",
+    );
+  }
+
+  return { ...counts, givenUpPct, days };
 }
 
 /** An error's message, plus its cause's (saveCard wraps the real database error in `cause`). */
