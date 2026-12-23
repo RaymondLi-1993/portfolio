@@ -317,9 +317,37 @@ describe("writeBenchmarkDay", () => {
     await writeBenchmarkDay(pool, "modern", "2026-12-01");
     await writeBenchmarkDay(pool, "modern", "2026-12-02");
 
-    // 160 ÷ 150 = +6.67%
+    // Equal-weighted: M1 +10%, M2 0% → average +5%
     expect((await benchmarkDays())[1]).toEqual({
-      day: "2026-12-02", totalValue: "160.00", growth: "106.66666667",
+      day: "2026-12-02", totalValue: "160.00", growth: "105.00000000",
+    });
+  });
+
+  it("counts every member the same, whatever its price", async () => {
+    await snapshot(M1, 1000, "2026-12-01");
+    await snapshot(M1, 1100, "2026-12-02");
+    await snapshot(M2, 10, "2026-12-01");
+    await snapshot(M2, 9, "2026-12-02");
+
+    await writeBenchmarkDay(pool, "modern", "2026-12-01");
+    await writeBenchmarkDay(pool, "modern", "2026-12-02");
+
+    // +10% and −10% → 0%. (Price-weighted, the $1,000 card would win: 1010 → 1109 = +9.8%.)
+    expect((await benchmarkDays())[1]?.growth).toBe("100.00000000");
+  });
+
+  it("leaves out a member priced $0.00 on either day", async () => {
+    await snapshot(M1, 100, "2026-12-01");
+    await snapshot(M1, 110, "2026-12-02");
+    await snapshot(M2, 50, "2026-12-01");
+    await snapshot(M2, 0, "2026-12-02"); // bad data
+
+    await writeBenchmarkDay(pool, "modern", "2026-12-01");
+    await writeBenchmarkDay(pool, "modern", "2026-12-02");
+
+    // Only M1: +10%
+    expect((await benchmarkDays())[1]).toEqual({
+      day: "2026-12-02", totalValue: "110.00", growth: "110.00000000",
     });
   });
 
