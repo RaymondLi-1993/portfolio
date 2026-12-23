@@ -157,16 +157,21 @@ export async function writePortfolioDays(db: Db, today: string): Promise<number>
  * - Members = this month's benchmark_members with a snapshot covering today exactly AND one
  *   covering P. No last-known fallback: a member missing either day is left out of BOTH.
  *   (On re-rank day, new members without a price on P join from the next day.)
- * - total_value = Σ those members' prices today
- * - growth = P.growth × Σ today ÷ Σ on P; 100 on the benchmark's first row
- *   (the first row's members only need a price today)
+ *   A member priced $0.00 on either day is left out too: that's bad data (a $0 today would
+ *   count as −100%, a $0 on P would divide by zero).
+ * - Equal-weighted (decided 2026-12-23): growth = P.growth × the AVERAGE of each member's own
+ *   change (today ÷ on P), so every member counts the same whatever its price (like the
+ *   S&P 500 Equal Weight Index). = an imagined collector with the same money in every member,
+ *   re-spread evenly each day. 100 on the benchmark's first row (members only need a price today).
+ * - total_value = Σ those members' prices today (for display; growth doesn't use it)
  *
  * How the SQL gets there:
  *   - prev: the benchmark's P (newest row before today), or no row at all.
  *   - members: inner join = must have a snapshot covering today. The P snapshot is a LEFT join,
  *     then required by the `where` only when there is a P (first row: today's price is enough).
- *   - totals → insert: written only when at least one member qualifies and both sums are > 0
- *     (a 0 on P would divide by zero; a 0 today would make growth 0, which the table forbids).
+ *     Both prices must be > 0.
+ *   - totals: avg(price_today / price_prev) = the day's change (1.05 = +5%).
+ *   - insert: written only when at least one member qualifies.
  *
  * @returns true if written; false if no member qualifies (e.g. no members this month yet)
  */
@@ -197,12 +202,13 @@ export async function writeBenchmarkDay(
          and p.day between prev_ps.valid_from and prev_ps.valid_to
        where bm.benchmark_id = $1
          and bm.month = date_trunc('month', $2::date)::date
-         and (p.day is null or prev_ps.printing_id is not null)
+         and now_ps.market_price > 0
+         and (p.day is null or prev_ps.market_price > 0)
     ),
     totals as (
       select count(*) as members,
              sum(price_today) as total_today,
-             sum(price_prev) as total_prev
+             avg(price_today / price_prev) as avg_change
         from members
     )
     insert into benchmark_days (benchmark_id, day, total_value, growth)
@@ -211,13 +217,11 @@ export async function writeBenchmarkDay(
            t.total_today,
            case
              when p.day is null then 100
-             else p.growth * t.total_today / t.total_prev
+             else p.growth * t.avg_change
            end
       from totals t
       left join prev p on true
      where t.members > 0
-       and t.total_today > 0
-       and (p.day is null or t.total_prev > 0)
     on conflict (benchmark_id, day) do update set
       total_value = excluded.total_value,
       growth = excluded.growth
