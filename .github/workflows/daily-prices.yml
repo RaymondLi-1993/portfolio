@@ -1,0 +1,52 @@
+# The daily price job (api/scripts/daily-prices.ts), on GitHub's machines. Times are UTC.
+# Not on the hour: GitHub's schedules are busiest (and most often delayed) at :00.
+#   00:17  main run    --max-attempts 3. Allowed to fail quietly: the backup run tries again.
+#   04:17  backup run  --max-attempts 6. A failure turns the run red, so GitHub emails us.
+# Schedules can be delayed or dropped, and GitHub turns them off after 60 days without repo
+# activity. No watchdog yet (decided 2026-12-22): check the Actions tab for a green run each day.
+name: Daily prices
+
+on:
+  schedule:
+    - cron: "17 0 * * *"
+    - cron: "17 4 * * *"
+  # The "Run workflow" button: first real run, re-runs.
+  workflow_dispatch:
+    inputs:
+      max_attempts:
+        description: "Max attempts per card (3 = like the main run, 6 = like the backup run)"
+        required: true
+        default: "3"
+
+# The job only reads the code; it never writes to the repo.
+permissions:
+  contents: read
+
+# A delayed main run and the backup run never overlap: the second one waits for the first.
+concurrency:
+  group: daily-prices
+  cancel-in-progress: false
+
+jobs:
+  daily-prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Run the daily price job
+        # Only the main run may fail without turning the run red.
+        continue-on-error: ${{ github.event.schedule == '17 0 * * *' }}
+        # The secret is given to this step only (npm ci and the setup steps never see it).
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MAX_ATTEMPTS: >-
+            ${{ github.event.schedule == '17 0 * * *' && '3'
+             || github.event.schedule == '17 4 * * *' && '6'
+             || inputs.max_attempts }}
+        run: npm run job:daily-prices -- --max-attempts "$MAX_ATTEMPTS"
