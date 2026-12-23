@@ -12,6 +12,13 @@ import { SUPABASE_CA_CERT } from "./supabase-ca";
  *   few real database connections, so we don't hit Supabase's connection limit.
  */
 
+// pg turns `date` columns into JS Dates at LOCAL midnight, which can shift a day: on a machine
+// in UTC−8, 2026-12-23 becomes 2026-12-23T08:00Z, and anything that converts it to UTC or to
+// another time zone can show 2026-12-22. Keep dates as the "2026-12-23" text Postgres sends.
+// 1082 = Postgres's type id for `date`. Set once, before any connection, for every query.
+// (timestamptz columns stay JS Dates: they are real moments, not calendar days.)
+pg.types.setTypeParser(1082, (value: string) => value);
+
 // If the URL contains sslmode=..., pg lets it override the `ssl` option below.
 // .env keeps sslmode=require for dbmate, so strip it here.
 function withoutSslMode(url: string): string {

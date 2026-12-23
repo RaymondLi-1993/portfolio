@@ -15,7 +15,10 @@ import { z } from "zod";
 const envSchema = z.object({
     DATABASE_URL: z.url(),
     PORT:z.coerce.number().int().default(3001),
-    NODE_ENV: z.enum(["development", "test", "production"]).default("development")
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    // The switch to turn card images off (placeholders) if The Pokémon Company objects
+    // (CLAUDE.md "Images and IP"). "false" / "0" turns them off; unset = on.
+    IMAGES_ENABLED: z.stringbool().default(true),
 
 });
 
