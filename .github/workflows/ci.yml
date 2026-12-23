@@ -1,0 +1,39 @@
+# CI: typecheck + tests on every pull request (and on main after a merge).
+# The same commands as on your machine: a throwaway Postgres in Docker (compose.test.yaml),
+# never Supabase, so no secrets are needed (safe for pull requests from anyone).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# CI only reads the code.
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the run that's still going (only the latest code matters).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck --workspace api
+
+      - name: Start the test database
+        run: npm run test:db:up
+
+      - name: Tests
+        run: npm test
