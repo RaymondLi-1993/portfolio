@@ -58,3 +58,13 @@ export async function insertCard(
   );
   return Number(rows[0]!.id);
 }
+
+/**
+ * Create one user: Supabase's auth.users row (the test copy from db/test/bootstrap.sql) + our
+ * profile, which lots point at. The id is chosen by the test, so it can be a readable constant.
+ * resetDatabase empties both (truncating auth.users cascades to profiles and everything below).
+ */
+export async function insertUser(userId: string): Promise<void> {
+  await pool.query(`insert into auth.users (id) values ($1)`, [userId]);
+  await pool.query(`insert into profiles (id) values ($1)`, [userId]);
+}
