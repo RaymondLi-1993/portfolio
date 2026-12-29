@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { cardsRouter } from "./cards";
 
 /**
  * Every /api/v1 route (mounted in app.ts). Versioned so a future change of a response's shape
@@ -9,3 +10,6 @@ import { Router } from "express";
  * - Signed-in routers mount behind requireAuth (comes with sign-in).
  */
 export const v1Router = Router();
+
+// Public
+v1Router.use("/cards", cardsRouter);
