@@ -1,7 +1,7 @@
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../src/app";
-import { pool } from "../../src/db/pool";
+import { addCard } from "../helpers/catalog";
 import { resetDatabase } from "../helpers/db";
 
 /**
@@ -9,45 +9,6 @@ import { resetDatabase } from "../helpers/db";
  * Each test creates exactly the cards it needs; no sign-in anywhere (the route is public).
  */
 const app = createApp();
-
-interface TestCard {
-  id: string;
-  name: string;
-  set?: { id: string; name: string; releaseDate: string };
-  printings?: { printing: string; price?: number | null; asOf?: string }[];
-}
-
-const DEFAULT_SET = { id: "set-a", name: "Set A", releaseDate: "2024-01-01" };
-
-/** One card in its set (and series), with printings and, optionally, a price per printing. */
-async function addCard({ id, name, set = DEFAULT_SET, printings = [] }: TestCard) {
-  await pool.query(
-    `insert into series (id, name, era) values ('test', 'Test series', 'modern')
-     on conflict (id) do nothing`,
-  );
-  await pool.query(
-    `insert into sets (id, series_id, name, release_date) values ($1, 'test', $2, $3)
-     on conflict (id) do nothing`,
-    [set.id, set.name, set.releaseDate],
-  );
-  await pool.query(
-    `insert into cards (id, set_id, number, name, image_path) values ($1, $2, $1, $3, $4)`,
-    [id, set.id, name, `en/test/${set.id}/${id}`],
-  );
-
-  for (const { printing, price, asOf } of printings) {
-    const { rows } = await pool.query<{ id: string }>(
-      `insert into card_printings (card_id, printing) values ($1, $2) returning id`,
-      [id, printing],
-    );
-    if (price !== undefined) {
-      await pool.query(
-        `insert into prices (printing_id, market_price, source_updated_at) values ($1, $2, $3)`,
-        [rows[0]!.id, price, asOf ?? null],
-      );
-    }
-  }
-}
 
 /** Search, and return only the names (most tests only care which cards, in what order). */
 async function namesFor(q: string): Promise<string[]> {
